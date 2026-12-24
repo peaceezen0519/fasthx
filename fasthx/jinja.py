@@ -346,7 +346,9 @@ class Jinja:
             )
             result = self.templates.TemplateResponse(
                 name=template_name,
-                context=make_context(route_result=result, route_context=context),
+                # Starlette adds the request to the context, so pass it a copy. The route may
+                # return the same dict every time, and would then keep the first request in it.
+                context=dict(make_context(route_result=result, route_context=context)),
                 request=request,
             )
             return bytes(result.body).decode(result.charset)
