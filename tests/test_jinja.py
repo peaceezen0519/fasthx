@@ -1,4 +1,5 @@
 import warnings
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -300,3 +301,20 @@ class TestJinjaContext:
             assert len(w) == 0
 
         assert context == {"name": "Eric", "random_number": 4}
+
+
+def test_shared_route_result_does_not_keep_the_request(tmp_path: Path) -> None:
+    (tmp_path / "page.jinja").write_text("{{ request.query_params['user'] }} {{ title }}")
+    jinja = Jinja(Jinja2Templates(tmp_path))
+    shared = {"title": "Hello"}
+    app = FastAPI()
+
+    @app.get("/")
+    @jinja.page("page.jinja")
+    def index() -> dict[str, str]:
+        return shared
+
+    client = TestClient(app)
+    assert client.get("/?user=billy").text == "billy Hello"
+    assert client.get("/?user=lucy").text == "lucy Hello"
+    assert shared == {"title": "Hello"}
