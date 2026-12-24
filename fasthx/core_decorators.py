@@ -3,8 +3,9 @@ from collections.abc import Callable, Coroutine
 from functools import wraps
 from typing import Literal, Protocol, cast, overload
 
-from fastapi import HTTPException, Response, status
+from fastapi import HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.utils import is_body_allowed_for_status_code
 
 from .dependencies import DependsHXRequest, DependsPageRequest, DependsResponse
 from .typing import (
@@ -18,6 +19,30 @@ from .typing import (
     Tcontra,
 )
 from .utils import append_to_signature, execute_maybe_sync_func
+
+
+def _get_status_code(request: Request, response: Response, *, is_error: bool) -> int:
+    """
+    Returns the status code to use for the rendered response.
+
+    Arguments:
+        request: The current request.
+        response: The FastAPI `Response` dependency the route and its dependencies can change.
+        is_error: Whether an error is being rendered. The status code in the route's decorator
+            is the one for success, so it doesn't apply to errors.
+    """
+    # The default status code of the FastAPI Response dependency is None
+    # (not allowed by the typing but required for FastAPI).
+    if response.status_code:
+        return response.status_code
+
+    route_status_code: int | None = getattr(request.scope.get("route"), "status_code", None)
+    # Rendered responses always have a body, so 204 for example can not be used.
+    if is_error or route_status_code is None or not is_body_allowed_for_status_code(route_status_code):
+        return status.HTTP_200_OK
+
+    return route_status_code
+
 
 # -- Rendering decorators
 
@@ -111,15 +136,17 @@ def hx(
             if __hx_request is None or isinstance(result, Response):
                 return result
 
+            status_code = _get_status_code(
+                __hx_request, __hx_response, is_error=isinstance(result, Exception)
+            )
+
             if stream:
                 renderer = cast(StreamingRenderFunction[T | Exception], renderer)
                 content_stream = renderer(result, context=kwargs, request=__hx_request)
 
                 return StreamingResponse(
                     content_stream,
-                    # The default status code of the FastAPI Response dependency is None
-                    # (not allowed by the typing but required for FastAPI).
-                    status_code=__hx_response.status_code or 200,
+                    status_code=status_code,
                     headers=__hx_response.headers,
                     media_type="text/html",
                     background=__hx_response.background,
@@ -132,9 +159,7 @@ def hx(
 
                 return HTMLResponse(
                     rendered,
-                    # The default status code of the FastAPI Response dependency is None
-                    # (not allowed by the typing but required for FastAPI).
-                    status_code=__hx_response.status_code or 200,
+                    status_code=status_code,
                     headers=__hx_response.headers,
                     background=__hx_response.background,
                 )
@@ -227,15 +252,17 @@ def page(
             if isinstance(result, Response):
                 return result
 
+            status_code = _get_status_code(
+                __page_request, __page_response, is_error=isinstance(result, Exception)
+            )
+
             if stream:
                 renderer = cast(StreamingRenderFunction[T | Exception], renderer)
                 content_stream = renderer(result, context=kwargs, request=__page_request)
 
                 return StreamingResponse(
                     content_stream,
-                    # The default status code of the FastAPI Response dependency is None
-                    # (not allowed by the typing but required for FastAPI).
-                    status_code=__page_response.status_code or 200,
+                    status_code=status_code,
                     headers=__page_response.headers,
                     media_type="text/html",
                     background=__page_response.background,
@@ -248,9 +275,7 @@ def page(
 
                 return HTMLResponse(
                     rendered,
-                    # The default status code of the FastAPI Response dependency is None
-                    # (not allowed by the typing but required for FastAPI).
-                    status_code=__page_response.status_code or 200,
+                    status_code=status_code,
                     headers=__page_response.headers,
                     background=__page_response.background,
                 )
