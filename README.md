@@ -43,7 +43,13 @@ Consider supporting the development and maintenance of the project through [spon
 
 ## Installation
 
-The package is available on PyPI and can be installed with:
+You need Python 3.11 or later. To install the version in this repository, with the fixes listed in its [releases](https://github.com/peaceezen0519/fasthx/releases) and support for Jinja and `htmy`:
+
+```console
+$ pip install "fasthx[all] @ git+https://github.com/peaceezen0519/fasthx@v3.3.0"
+```
+
+The original package is available on PyPI and can be installed with:
 
 ```console
 $ pip install fasthx
@@ -154,6 +160,33 @@ def htmx_only() -> list[User]:
 ```
 
 See the full working example [here](https://github.com/volfpeter/fasthx/tree/main/examples/jinja-rendering).
+
+With this template saved as `templates/user-list.html`:
+
+```html
+<ul>
+  {%- for user in items %}
+  <li>{{ user.first_name }} {{ user.last_name }}</li>
+  {%- endfor %}
+</ul>
+```
+
+`/user-list` returns data to normal requests and HTML to HTMX requests:
+
+```console
+$ curl http://127.0.0.1:8000/user-list
+[{"first_name":"John","last_name":"Lennon"},{"first_name":"Paul","last_name":"McCartney"},{"first_name":"George","last_name":"Harrison"},{"first_name":"Ringo","last_name":"Starr"}]
+
+$ curl -H "HX-Request: true" http://127.0.0.1:8000/user-list
+<ul>
+  <li>John Lennon</li>
+  <li>Paul McCartney</li>
+  <li>George Harrison</li>
+  <li>Ringo Starr</li>
+</ul>
+```
+
+Both responses have a `Vary: HX-Request` header, so that caches keep them apart.
 
 ### Custom templating
 
