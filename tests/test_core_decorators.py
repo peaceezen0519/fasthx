@@ -1,12 +1,14 @@
 from __future__ import annotations  # Tests https://github.com/volfpeter/fasthx/issues/68
 
-from typing import Any
+from collections.abc import AsyncIterator
+from typing import Any, Literal, cast
 
 import pytest
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
 from fasthx import hx, page
+from fasthx.typing import SyncRenderFunction
 
 from .data import DependsRandomNumber, User, user_list_html, user_list_json, users
 
@@ -185,3 +187,62 @@ def test_hx_and_page_error_rendering(
     assert response.status_code == status
     if expected is not None:
         assert response.text == expected
+
+
+def render_text(result: Any, *, context: dict[str, Any], request: Request) -> str:
+    return str(result)
+
+
+async def stream_text(result: Any, *, context: dict[str, Any], request: Request) -> AsyncIterator[str]:
+    yield str(result)
+
+
+@pytest.mark.parametrize("stream", (True, False))
+@pytest.mark.parametrize("use_router", (True, False))
+def test_status_code_of_route_is_kept(stream: bool, use_router: bool) -> None:
+    app = FastAPI()
+    router = APIRouter() if use_router else app.router
+    # The overloads need to know the value of stream, so pick one of them for the type checker.
+    render = cast(SyncRenderFunction[Any], stream_text if stream else render_text)
+    no_stream = cast(Literal[False], stream)
+
+    @router.post("/hx", status_code=201)
+    @hx(render, stream=no_stream)
+    def hx_route() -> str:
+        return "created"
+
+    @router.post("/page", status_code=201)
+    @page(render, stream=no_stream)
+    def page_route() -> str:
+        return "created"
+
+    @router.post("/changed", status_code=201)
+    @page(render, stream=no_stream)
+    def changed(response: Response) -> str:
+        response.status_code = 202
+        return "accepted"
+
+    @router.post("/error", status_code=201)
+    @page(render, render_error=render, stream=no_stream)
+    def error() -> str:
+        raise ValueError("failed")
+
+    @router.post("/no-body", status_code=204)
+    @page(render, stream=no_stream)
+    def no_body() -> None: ...
+
+    if use_router:
+        app.include_router(router, prefix="/sub")
+
+    client = TestClient(app, headers={"HX-Request": "true"})
+    prefix = "/sub" if use_router else ""
+    responses = {
+        path: client.post(prefix + path) for path in ("/hx", "/page", "/changed", "/error", "/no-body")
+    }
+    assert {path: (r.status_code, r.text) for path, r in responses.items()} == {
+        "/hx": (201, "created"),
+        "/page": (201, "created"),
+        "/changed": (202, "accepted"),
+        "/error": (200, "failed"),
+        "/no-body": (200, "None"),
+    }
