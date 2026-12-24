@@ -312,6 +312,27 @@ class TestJinjaContext:
 
         assert context == {"name": "Eric", "random_number": 4}
 
+    def test_unpack_object_with_slots(self) -> None:
+        class Single:
+            __slots__ = "name"
+
+        class Parent:
+            __slots__ = ("name", "unset", "_private")
+
+        class SlotsChild(Parent):
+            __slots__ = ("age",)
+
+        class DictChild(Parent): ...
+
+        def unpack(obj: Any, **values: Any) -> dict[str, Any]:
+            for key, value in values.items():
+                setattr(obj, key, value)
+            return JinjaContext.unpack_object(obj)
+
+        assert unpack(Single(), name="billy") == {"name": "billy"}
+        assert unpack(SlotsChild(), name="billy", age=5, _private=1) == {"name": "billy", "age": 5}
+        assert unpack(DictChild(), name="billy", age=5, _private=1) == {"name": "billy", "age": 5}
+
 
 def test_shared_route_result_does_not_keep_the_request(tmp_path: Path) -> None:
     (tmp_path / "page.jinja").write_text("{{ request.query_params['user'] }} {{ title }}")

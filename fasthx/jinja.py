@@ -1,4 +1,4 @@
-from collections.abc import Callable, Collection, Coroutine, Iterable
+from collections.abc import Callable, Collection, Coroutine
 from dataclasses import KW_ONLY, dataclass
 from functools import lru_cache
 from typing import Any, Protocol
@@ -46,6 +46,17 @@ class JinjaPath(str):
     ...
 
 
+def _get_slots(cls: type[Any]) -> list[str]:
+    """Returns the names in the `__slots__` of the given class and its parent classes."""
+    result: list[str] = []
+    for base in reversed(cls.__mro__):
+        slots = base.__dict__.get("__slots__", ())
+        # A single slot can be a plain string.
+        result.extend((slots,) if isinstance(slots, str) else slots)
+
+    return result
+
+
 class JinjaContext:
     """
     Core `JinjaContextFactory` implementations.
@@ -63,10 +74,11 @@ class JinjaContext:
 
         - `dict`: returned as is.
         - `Collection`: returned as `{"items": obj}`, available in templates as `items`.
-        - Objects with `__dict__` or `__slots__`: known keys are taken from `__dict__` or `__slots__`
-          and the context will be created as `{key: getattr(route_result, key) for key in keys}`,
-          omitting property names starting with an underscore. For Pydantic models, computed
-          fields will also be included.
+        - Objects with `__dict__` or `__slots__`: known keys are taken from `__dict__` and `__slots__`
+          (including those of parent classes) and the context will be created as
+          `{key: getattr(route_result, key) for key in keys}`, omitting property names starting
+          with an underscore and slots without a value. For Pydantic models, computed fields
+          will also be included.
         - `None` is converted into an empty context.
 
         Raises:
@@ -79,23 +91,14 @@ class JinjaContext:
         if isinstance(obj, Collection):
             return {"items": obj}
 
-        object_keys: Iterable[str] | None = None
-
-        # __dict__ should take priority if an object has both this and __slots__.
-        if hasattr(obj, "__dict__"):
-            # Covers Pydantic models and standard classes.
-            object_keys = obj.__dict__.keys()
-            cls = type(obj)
-            if hasattr(cls, "model_computed_fields"):  # Pydantic computed fields support.
-                object_keys = [
-                    *(() if object_keys is None else object_keys),
-                    *cls.model_computed_fields,
-                ]
-        elif hasattr(obj, "__slots__"):
-            # Covers classes with with __slots__.
-            object_keys = obj.__slots__
-
-        if object_keys is not None:
+        if hasattr(obj, "__dict__") or hasattr(obj, "__slots__"):
+            obj_type = type(obj)
+            object_keys = [
+                # Reading a slot that has no value yet raises an AttributeError.
+                *(slot for slot in _get_slots(obj_type) if hasattr(obj, slot)),
+                *getattr(obj, "__dict__", ()),
+                *getattr(obj_type, "model_computed_fields", ()),  # Pydantic computed fields support.
+            ]
             return {key: getattr(obj, key) for key in object_keys if not key.startswith("_")}
 
         if obj is None:
