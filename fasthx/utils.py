@@ -3,6 +3,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, cast
 
+from fastapi import Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .typing import MaybeAsyncFunc, P, T
@@ -77,3 +78,25 @@ async def execute_maybe_sync_func(func: MaybeAsyncFunc[P, T], *args: P.args, **k
         return await func(*args, **kwargs)  # type: ignore[no-any-return]
 
     return await run_in_threadpool(cast(Callable[P, T], func), *args, **kwargs)
+
+
+_USED_HEADERS_KEY = "fasthx.used_headers"
+"""Key in the request's scope for the names of the headers that selected the component."""
+
+
+def add_used_header(request: Request, name: str) -> None:
+    """Remembers that the rendered component depends on the given request header."""
+    request.scope.setdefault(_USED_HEADERS_KEY, []).append(name)
+
+
+def get_used_headers(request: Request) -> list[str]:
+    """Returns the names that were added with `add_used_header()`."""
+    return cast(list[str], request.scope.get(_USED_HEADERS_KEY, []))
+
+
+def add_vary_header(response: Response, *names: str) -> None:
+    """Adds the given request header names to the `Vary` header of the response if they are missing."""
+    for name in names:
+        current = {value.strip().lower() for value in response.headers.get("vary", "").split(",")}
+        if name.lower() not in current and "*" not in current:
+            response.headers.add_vary_header(name)

@@ -18,7 +18,7 @@ from .typing import (
     T,
     Tcontra,
 )
-from .utils import append_to_signature, execute_maybe_sync_func
+from .utils import add_vary_header, append_to_signature, execute_maybe_sync_func, get_used_headers
 
 
 def _get_status_code(request: Request, response: Response, *, is_error: bool) -> int:
@@ -133,7 +133,14 @@ def hx(
                 result = e  # type: ignore[assignment]
                 renderer = render_error  # type: ignore[assignment]
 
-            if __hx_request is None or isinstance(result, Response):
+            if isinstance(result, Response):
+                return result
+
+            # The same URL returns data or HTML depending on this header. Without `Vary`,
+            # a cache or the browser's back button may show one in place of the other.
+            add_vary_header(__hx_response, "HX-Request")
+
+            if __hx_request is None:
                 return result
 
             status_code = _get_status_code(
@@ -143,6 +150,7 @@ def hx(
             if stream:
                 renderer = cast(StreamingRenderFunction[T | Exception], renderer)
                 content_stream = renderer(result, context=kwargs, request=__hx_request)
+                add_vary_header(__hx_response, *get_used_headers(__hx_request))
 
                 return StreamingResponse(
                     content_stream,
@@ -156,6 +164,7 @@ def hx(
                 rendered: str = await execute_maybe_sync_func(
                     renderer, result, context=kwargs, request=__hx_request
                 )
+                add_vary_header(__hx_response, *get_used_headers(__hx_request))
 
                 return HTMLResponse(
                     rendered,
@@ -259,6 +268,7 @@ def page(
             if stream:
                 renderer = cast(StreamingRenderFunction[T | Exception], renderer)
                 content_stream = renderer(result, context=kwargs, request=__page_request)
+                add_vary_header(__page_response, *get_used_headers(__page_request))
 
                 return StreamingResponse(
                     content_stream,
@@ -272,6 +282,7 @@ def page(
                 rendered = await execute_maybe_sync_func(
                     renderer, result, context=kwargs, request=__page_request
                 )
+                add_vary_header(__page_response, *get_used_headers(__page_request))
 
                 return HTMLResponse(
                     rendered,

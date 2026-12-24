@@ -7,7 +7,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
-from fasthx import hx, page
+from fasthx import ComponentHeader, hx, page
 from fasthx.typing import SyncRenderFunction
 
 from .data import DependsRandomNumber, User, user_list_html, user_list_json, users
@@ -246,3 +246,52 @@ def test_status_code_of_route_is_kept(stream: bool, use_router: bool) -> None:
         "/error": (200, "failed"),
         "/no-body": (200, "None"),
     }
+
+
+def test_vary_header() -> None:
+    app = FastAPI()
+    selector = ComponentHeader("X-Component", {"text": render_text}, default=render_text)
+
+    def render_selected(result: Any, *, context: dict[str, Any], request: Request) -> str:
+        return selector.get_component(request, None)(result, context=context, request=request)
+
+    @app.get("/data")
+    @hx(render_text)
+    def data() -> str:
+        return "data"
+
+    @app.get("/own-header")
+    @hx(render_text)
+    def own_header(response: Response) -> str:
+        response.headers["Vary"] = "Accept, hx-request"
+        return "data"
+
+    @app.get("/selected")
+    @hx(render_selected)
+    def selected() -> str:
+        return "data"
+
+    @app.get("/page")
+    @page(render_text)
+    def simple_page() -> str:
+        return "data"
+
+    @app.get("/selected-page")
+    @page(render_selected)
+    def selected_page() -> str:
+        return "data"
+
+    def get_vary(path: str, *, htmx: bool) -> str | None:
+        response = client.get(path, headers={"HX-Request": "true"} if htmx else None)
+        assert response.status_code == 200
+        vary: str | None = response.headers.get("vary")
+        return vary
+
+    client = TestClient(app)
+    assert get_vary("/data", htmx=True) == "HX-Request"
+    assert get_vary("/data", htmx=False) == "HX-Request"
+    assert get_vary("/own-header", htmx=True) == "Accept, hx-request"
+    assert get_vary("/own-header", htmx=False) == "Accept, hx-request"
+    assert get_vary("/selected", htmx=True) == "HX-Request, X-Component"
+    assert get_vary("/page", htmx=True) is None
+    assert get_vary("/selected-page", htmx=False) == "X-Component"
