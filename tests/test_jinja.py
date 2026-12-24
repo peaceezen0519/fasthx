@@ -270,6 +270,16 @@ class TestJinjaContext:
         with pytest.raises(ValueError):
             context_factory(route_result=None, route_context={})
 
+    def test_use_converters_does_not_change_the_route_result(self) -> None:
+        context_factory = JinjaContext.use_converters(lambda result: result, lambda _: {"user": "billy"})
+        route_result = {"title": "Hello"}
+        for _ in range(2):
+            assert context_factory(route_result=route_result, route_context={}) == {
+                "title": "Hello",
+                "user": "billy",
+            }
+        assert route_result == {"title": "Hello"}
+
     def test_wrap_as(self) -> None:
         result_only = JinjaContext.wrap_as("item")
         assert result_only is JinjaContext.wrap_as("item")
