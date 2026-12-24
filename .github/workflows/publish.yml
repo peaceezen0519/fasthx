@@ -7,6 +7,8 @@ on:
 
 jobs:
   pypi-publish:
+    # Only the original project can upload to PyPI
+    if: github.repository == 'volfpeter/fasthx'
     name: Upload release to PyPI
     runs-on: ubuntu-latest
     environment: release
