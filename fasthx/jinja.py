@@ -174,8 +174,8 @@ class JinjaContext:
             if len(set(rr.keys()) & set(rc.keys())) > 0:
                 raise ValueError("Overlapping keys in route result and route context.")
 
-            rr.update(rc)
-            return rr
+            # The converter may return the object it received, so leave it unchanged.
+            return {**rr, **rc}
 
         return make_jinja_context
 
