@@ -4,6 +4,7 @@ from typing import Generic
 from fastapi import Request
 
 from .typing import T
+from .utils import add_used_header
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +65,7 @@ class ComponentHeader(Generic[T]):
         if error is not None and (self.error is None or not isinstance(error, self.error)):
             raise error
 
+        add_used_header(request, self.header)
         if (key := request.headers.get(self.header, None)) is not None:
             if not self.case_sensitive:
                 key = key.lower()
