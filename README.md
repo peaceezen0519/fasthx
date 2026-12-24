@@ -1,3 +1,5 @@
+> **This is a copy of [fasthx](https://github.com/volfpeter/fasthx) by Peter Volf.** Go there for updates, questions and issues.
+
 ![Tests](https://github.com/volfpeter/fasthx/actions/workflows/tests.yml/badge.svg)
 ![Linters](https://github.com/volfpeter/fasthx/actions/workflows/linters.yml/badge.svg)
 ![Documentation](https://github.com/volfpeter/fasthx/actions/workflows/build-docs.yml/badge.svg)
